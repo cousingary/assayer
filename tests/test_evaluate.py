@@ -498,5 +498,71 @@ print("SUPABASE_IMPORTED=" + str("supabase" in sys.modules), file=sys.stderr)
         self.assertEqual(verdict["verdict"], "pass", verdict)
 
 
+class IroncladRunV1EvaluateTests(unittest.TestCase):
+    """PHASE_0_IMPLEMENTATION_PLAN.md P0-T08: schema-only profile, no game
+    content exists yet -- these cases are exactly what G0's smoke test
+    (P0-T09) needs the real bridge to produce.
+
+    payload={"content": json.dumps(...)} on every request here, not the
+    parsed dict directly: Governator's real assay bridge always wraps a
+    produced artifact's bytes as {"content": "<raw text>"} before handing it
+    to Assayer (internal/runtime/assay.go) -- it never forwards the
+    artifact's own parsed fields at the top level. A request built with the
+    run-summary fields at the top level (as coding-output-v2's tests do for
+    `language`) would not reproduce what the real bridge actually sends."""
+
+    def _summary_request(self, summary, **overrides):
+        req = base_request(
+            check_profile="ironclad-run-v1",
+            payload={"content": json.dumps(summary)},
+        )
+        req.update(overrides)
+        return req
+
+    def test_pass_verdict_on_valid_summary(self):
+        summary = {
+            "run_id": "RUN-2026-000001",
+            "contract_id": "phase0-smoke",
+            "coverage": {},
+            "invariants": {},
+        }
+        proc = run_evaluate(self._summary_request(summary), profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "pass", verdict)
+        self.assertEqual(verdict["failed_checks"], [])
+        self.assertFalse(verdict["had_error"])
+
+    def test_fail_verdict_missing_required_field(self):
+        summary = {"run_id": "RUN-2026-000001"}  # contract_id/coverage/invariants missing
+        proc = run_evaluate(self._summary_request(summary), profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("required_fields", verdict["failed_checks"])
+        self.assertFalse(verdict["had_error"])
+
+    def test_fail_verdict_corrupted_content_not_valid_json(self):
+        # The realistic "corrupted assay-input.json" case P0-T09's negative
+        # test exercises: Governator still successfully reads and forwards
+        # the file's bytes as `content` (no read error), but those bytes
+        # don't parse as JSON at all.
+        req = self._summary_request({})
+        req["payload"] = {"content": "{not valid json"}
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("required_fields", verdict["failed_checks"])
+
+    def test_error_verdict_malformed_json(self):
+        proc = run_evaluate(raw_stdin="{not valid json", profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "error")
+        self.assertTrue(verdict["had_error"])
+        self.assertIn("malformed JSON", verdict["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -90,6 +90,40 @@ def schema(required_fields: dict):
     return Check("schema", fn)
 
 
+def json_field_required(field: str, required_fields: dict):
+    """`item[field]` is a JSON-encoded string (the shape every produced
+    artifact actually arrives in — Governator's assay bridge always wraps a
+    produced artifact's bytes as {"content": "<raw text>"}, never forwards
+    the artifact's own parsed fields at the top level; see
+    internal/runtime/assay.go). Parse it and apply schema()'s same
+    presence/type rules to its top-level keys, distinguishing "not valid
+    JSON at all" (real corruption) from "valid JSON missing a required key"
+    in the failure detail."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if not isinstance(parsed, dict):
+            return False, f"{field} does not decode to a JSON object"
+        for key, expected_type in required_fields.items():
+            if key not in parsed:
+                return False, f"missing field: {key}"
+            if not isinstance(parsed[key], expected_type):
+                return False, (
+                    f"wrong type for field: {key} "
+                    f"(expected {expected_type.__name__}, "
+                    f"got {type(parsed[key]).__name__})"
+                )
+        return True, "ok"
+
+    return Check(f"json_field_required:{field}", fn)
+
+
 def nonempty(field, min_chars=NONEMPTY_MIN_CHARS):
     def fn(item):
         value = item.get(field)

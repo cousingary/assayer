@@ -32,6 +32,24 @@ CODING_OUTPUT_ENVELOPE_FIELDS = {"artifact_name": str, "artifact_sha256": str}
 # below instead of leaving them unable to check anything.
 CODING_OUTPUT_V2_REQUIRED_FIELDS = {"content": str, "language": str}
 
+# ironclad-forge Phase 0 (P0-T08): the minimal shape of an
+# ironclad-run-summary-1 *document* (CONTRACTS_AND_SCHEMAS.md §11) this
+# schema-only v1 profile can check without any of the six ironclad_* check
+# kinds that arrive in Phases 1-3 (ASSAYER_GAME_PLAN.md §9). run_id/contract_id
+# identify the run; coverage/invariants only need to be present as blocks
+# here — the Phase 0 smoke test ships them empty (no game content exists yet
+# to fill them). Checked against the *parsed* `content` field via
+# json_field_required, not against the request item directly — see that
+# check's doc comment for why: Governator's bridge only ever forwards a
+# produced artifact as {"content": "<raw text>"}, never its own parsed
+# fields at the top level.
+IRONCLAD_RUN_REQUIRED_FIELDS = {
+    "run_id": str,
+    "contract_id": str,
+    "coverage": dict,
+    "invariants": dict,
+}
+
 # Profile registry: name -> {version, checks, enforcement, on_fail,
 # on_error}. `version` is the profile's own semver (Sol audit Assayer
 # weakness 6 — bumped independently of the assayer package version: a
@@ -124,6 +142,39 @@ PROFILES = {
             {"kind": "domain_validator", "args": {"require_validator": True}},
         ],
     },
+    "ironclad-run-v1": {
+        # Schema-only: PHASE_0_IMPLEMENTATION_PLAN.md P0-T08 deliberately
+        # ships only schema-shaped checks so the Phase 0 smoke test (G0) can
+        # exercise the real Governator<->Assayer bridge before any gameplay
+        # exists. The six ironclad_* check kinds (functional, temporal,
+        # replay, statistical, performance, visual) land in Phases 1-3, on
+        # top of this same profile name/version lineage.
+        "version": "1.0.0",
+        "enforcement": "blocking",
+        "on_fail": "quarantine",
+        "on_error": "quarantine",
+        "checks": [
+            # content_present: item itself carries a "content" string at all
+            # (catches Governator's os.ReadFile failing server-side, which
+            # sends an empty payload with no "content" key whatsoever).
+            # Reuses CODING_OUTPUT_REQUIRED_FIELDS as-is -- the shape is
+            # identical, "content: str", regardless of what's inside it.
+            {"kind": "schema", "name": "content_present", "args": {"required_fields": CODING_OUTPUT_REQUIRED_FIELDS}},
+            # required_fields: content is the run summary's raw JSON text
+            # (assay.go always wraps a produced artifact's bytes this way,
+            # never forwards its own parsed fields) -- parse it and check
+            # ironclad-run-summary-1's own required top-level fields.
+            {
+                "kind": "json_field_required",
+                "name": "required_fields",
+                "args": {"field": "content", "required_fields": IRONCLAD_RUN_REQUIRED_FIELDS},
+            },
+            # Envelope shape is identical to every other profile's — cli.py
+            # stamps artifact_name/artifact_sha256 onto the item
+            # unconditionally, so the coding-output constant applies as-is.
+            {"kind": "schema", "name": "artifact_schema", "args": {"required_fields": CODING_OUTPUT_ENVELOPE_FIELDS}},
+        ],
+    },
 }
 
 
@@ -158,6 +209,9 @@ def _build_check(spec):
     if kind == "schema":
         base = checks_mod.schema(args["required_fields"])
         resolved_args = {"required_fields": _json_safe(args["required_fields"])}
+    elif kind == "json_field_required":
+        base = checks_mod.json_field_required(args["field"], args["required_fields"])
+        resolved_args = {"field": args["field"], "required_fields": _json_safe(args["required_fields"])}
     elif kind == "no_placeholder":
         base = checks_mod.no_placeholder(args["field"])
         resolved_args = {"field": args["field"]}
