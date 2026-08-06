@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from assayer import checks
@@ -384,6 +385,55 @@ class MediaTypeConsistencyCheckTests(unittest.TestCase):
     def test_name(self):
         check = checks.media_type_consistency()
         self.assertEqual(check.name, "media_type_consistency")
+
+
+class IroncladEvidenceCompletenessCheckTests(unittest.TestCase):
+    def _item(self, summary):
+        return {"content": json.dumps(summary)}
+
+    def test_pass_when_no_evidence_completeness_block(self):
+        # Phase 0 shape: no scenarios ran, no block at all -- must not
+        # retroactively fail the already-closed G0 summaries.
+        check = checks.ironclad_evidence_completeness()
+        ok, detail = check(self._item({"run_id": "R1", "contract_id": "phase0-smoke"}))
+        self.assertTrue(ok)
+        self.assertIn("nothing to check", detail)
+
+    def test_pass_when_all_classes_complete(self):
+        check = checks.ironclad_evidence_completeness()
+        ok, _ = check(self._item({"evidence_completeness": {"telemetry": True, "screenshots": True}}))
+        self.assertTrue(ok)
+
+    def test_fail_names_missing_class(self):
+        check = checks.ironclad_evidence_completeness()
+        ok, detail = check(
+            self._item({"evidence_completeness": {"telemetry": False, "screenshots": True}})
+        )
+        self.assertFalse(ok)
+        self.assertIn("telemetry", detail)
+        self.assertNotIn("screenshots", detail)
+
+    def test_non_bool_true_like_value_passes(self):
+        # e.g. video: "deterministic_only" -- only a literal False fails.
+        check = checks.ironclad_evidence_completeness()
+        ok, _ = check(self._item({"evidence_completeness": {"video": "deterministic_only"}}))
+        self.assertTrue(ok)
+
+    def test_fail_when_block_not_an_object(self):
+        check = checks.ironclad_evidence_completeness()
+        ok, detail = check(self._item({"evidence_completeness": "nope"}))
+        self.assertFalse(ok)
+        self.assertIn("not an object", detail)
+
+    def test_fail_when_content_not_valid_json(self):
+        check = checks.ironclad_evidence_completeness()
+        ok, detail = check({"content": "{not valid"})
+        self.assertFalse(ok)
+        self.assertIn("not valid JSON", detail)
+
+    def test_name(self):
+        check = checks.ironclad_evidence_completeness()
+        self.assertEqual(check.name, "ironclad_evidence_completeness")
 
 
 class DedupCheckTests(unittest.TestCase):

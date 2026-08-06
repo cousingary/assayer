@@ -564,5 +564,54 @@ class IroncladRunV1EvaluateTests(unittest.TestCase):
         self.assertIn("malformed JSON", verdict["reason"])
 
 
+class IroncladRunV1EvidenceCompletenessEvaluateTests(unittest.TestCase):
+    """PHASE_1_IMPLEMENTATION_PLAN.md P1-T09's three named verdicts, through
+    the real bridge shape (payload={"content": json.dumps(...)}), same as
+    IroncladRunV1EvaluateTests above -- this class only adds the
+    evidence_completeness block forge.evidence.summarize now populates."""
+
+    def _summary_request(self, evidence_completeness):
+        summary = {
+            "run_id": "RUN-2026-000001",
+            "contract_id": "phase1-demo",
+            "coverage": {},
+            "invariants": {},
+            "evidence_completeness": evidence_completeness,
+        }
+        return base_request(check_profile="ironclad-run-v1", payload={"content": json.dumps(summary)})
+
+    def test_pass_verdict_on_complete_bundle(self):
+        req = self._summary_request({"telemetry": True, "screenshots": True})
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "pass", verdict)
+        self.assertEqual(verdict["failed_checks"], [])
+
+    def test_fail_verdict_names_telemetry_when_removed(self):
+        # forge.assay.completeness reports an absent telemetry.ndjson as
+        # evidence_completeness["telemetry"] = False; checks.py's detail
+        # text names it (unit-tested directly in test_checks.py) -- this
+        # level only has failed_checks (check *names*), same as every other
+        # ironclad-run-v1 evaluate test in this file.
+        req = self._summary_request({"telemetry": False, "screenshots": True})
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("ironclad_evidence_completeness", verdict["failed_checks"])
+
+    def test_fail_verdict_on_empty_telemetry_file(self):
+        # Presence is not sufficiency: forge.assay.completeness already
+        # turns a zero-byte telemetry.ndjson into False before this ever
+        # sees it -- same evidence_completeness shape as the "removed" case,
+        # since by the time it reaches Assayer both look identical.
+        req = self._summary_request({"telemetry": False, "screenshots": True})
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("ironclad_evidence_completeness", verdict["failed_checks"])
+
+
 if __name__ == "__main__":
     unittest.main()

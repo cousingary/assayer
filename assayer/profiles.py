@@ -143,13 +143,17 @@ PROFILES = {
         ],
     },
     "ironclad-run-v1": {
-        # Schema-only: PHASE_0_IMPLEMENTATION_PLAN.md P0-T08 deliberately
-        # ships only schema-shaped checks so the Phase 0 smoke test (G0) can
-        # exercise the real Governator<->Assayer bridge before any gameplay
-        # exists. The six ironclad_* check kinds (functional, temporal,
-        # replay, statistical, performance, visual) land in Phases 1-3, on
-        # top of this same profile name/version lineage.
-        "version": "1.0.0",
+        # 1.1.0 (PHASE_1_IMPLEMENTATION_PLAN.md P1-T09): the first real game
+        # check, ironclad_evidence_completeness, added on top of 1.0.0's
+        # schema-only checks (PHASE_0_IMPLEMENTATION_PLAN.md P0-T08 shipped
+        # those alone so the Phase 0 smoke test (G0) could exercise the real
+        # Governator<->Assayer bridge before any gameplay existed). Additive:
+        # the new check passes deterministically on a summary with no
+        # evidence_completeness block, so the already-closed G0 contract's
+        # summaries still evaluate exactly as before. The remaining five
+        # ironclad_* check kinds (temporal, replay, statistical, performance,
+        # visual) land in Phases 2-3, on top of this same profile lineage.
+        "version": "1.1.0",
         "enforcement": "blocking",
         "on_fail": "quarantine",
         "on_error": "quarantine",
@@ -173,6 +177,11 @@ PROFILES = {
             # stamps artifact_name/artifact_sha256 onto the item
             # unconditionally, so the coding-output constant applies as-is.
             {"kind": "schema", "name": "artifact_schema", "args": {"required_fields": CODING_OUTPUT_ENVELOPE_FIELDS}},
+            # evidence_completeness: Phase 1's first real functional check —
+            # every evidence class forge.assay.completeness/forge.evidence.summarize
+            # populated must be non-empty. No-op (passes) when the block is
+            # absent, so Phase 0 summaries are unaffected.
+            {"kind": "ironclad_evidence_completeness", "args": {}},
         ],
     },
 }
@@ -258,6 +267,10 @@ def _build_check(spec):
         media_field = args.get("media_field", "artifact_media_type")
         base = checks_mod.media_type_consistency(field, media_field)
         resolved_args = {"field": field, "media_field": media_field}
+    elif kind == "ironclad_evidence_completeness":
+        field = args.get("field", "content")
+        base = checks_mod.ironclad_evidence_completeness(field)
+        resolved_args = {"field": field}
     else:
         raise ValueError(f"unknown check kind: {kind}")
 

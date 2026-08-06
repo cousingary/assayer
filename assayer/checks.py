@@ -412,6 +412,46 @@ def domain_validator(field="language", require_validator=False):
     return Check("domain_validator", fn)
 
 
+def ironclad_evidence_completeness(field="content"):
+    """ironclad-forge P1-T09: `item[field]` is the same JSON-encoded
+    ironclad-run-summary-1 document `json_field_required` parses (Governator's
+    bridge always wraps a produced artifact as {"content": "<raw text>"}).
+    Its `evidence_completeness` block (CONTRACTS_AND_SCHEMAS.md §11) carries
+    one entry per evidence class forge.assay.completeness checked; a class
+    is incomplete only when its value is literally `False` — any other
+    value (`True`, or a string like "deterministic_only" for rationed video)
+    counts as satisfied. Failure detail names every incomplete class, not
+    just "incomplete", so "telemetry removed" and "empty telemetry file"
+    both read the same way a human debugging a quarantine needs them to.
+
+    A summary with no `evidence_completeness` block at all passes
+    deterministically -- Phase 0's summaries never had one (no scenarios ran
+    yet to have evidence about), and this check must stay additive over that
+    existing, already-closed G0 contract rather than retroactively failing
+    it. `required_fields` is where a profile that wants the block mandatory
+    says so; this check only ever judges a block that's actually present."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if "evidence_completeness" not in parsed:
+            return True, "no evidence_completeness declared, nothing to check"
+        completeness = parsed["evidence_completeness"]
+        if not isinstance(completeness, dict):
+            return False, "evidence_completeness is not an object"
+        missing = sorted(k for k, v in completeness.items() if v is False)
+        if missing:
+            return False, f"evidence incomplete: {missing}"
+        return True, "ok"
+
+    return Check("ironclad_evidence_completeness", fn)
+
+
 def dedup(store, pipeline, hash_getter, failure_policy="advisory"):
     if failure_policy not in ("fail", "advisory", "skip"):
         raise ValueError("dedup failure_policy must be one of: fail, advisory, skip")
