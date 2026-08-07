@@ -613,5 +613,46 @@ class IroncladRunV1EvidenceCompletenessEvaluateTests(unittest.TestCase):
         self.assertIn("ironclad_evidence_completeness", verdict["failed_checks"])
 
 
+class IroncladRunV1ReplayDeterminismEvaluateTests(unittest.TestCase):
+    """PHASE_2_IMPLEMENTATION_PLAN.md P2-T09 negative case 1, through the
+    real bridge shape (payload={"content": json.dumps(...)}), same as
+    IroncladRunV1EvidenceCompletenessEvaluateTests above -- this class only
+    adds the replay_determinism block forge.evidence.summarize populates
+    whenever the run has replay files."""
+
+    def _summary_request(self, replay_determinism):
+        summary = {
+            "run_id": "RUN-2026-000001",
+            "contract_id": "phase2-determinism",
+            "coverage": {},
+            "invariants": {},
+            "replay_determinism": replay_determinism,
+        }
+        return base_request(check_profile="ironclad-run-v1", payload={"content": json.dumps(summary)})
+
+    def test_pass_verdict_when_replays_agree(self):
+        req = self._summary_request({"verdict": "pass", "mode": "same-machine-bit-identical", "runs": 20})
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "pass", verdict)
+        self.assertEqual(verdict["failed_checks"], [])
+
+    def test_fail_verdict_names_diverging_command(self):
+        # forge.assay.replay.check_replay's own return shape for a perturbed
+        # command stream (P2-T09 negative case 1): the comparator reports
+        # command_sequence at the diverging tick/actor before ever comparing
+        # telemetry or checksums.
+        req = self._summary_request({
+            "verdict": "fail", "scenario": "phase2_walk_straight", "runs": 2,
+            "difference": "command_sequence", "tick": 6, "actor": "A",
+        })
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("ironclad_replay_determinism", verdict["failed_checks"])
+
+
 if __name__ == "__main__":
     unittest.main()

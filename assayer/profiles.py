@@ -143,17 +143,26 @@ PROFILES = {
         ],
     },
     "ironclad-run-v1": {
-        # 1.1.0 (PHASE_1_IMPLEMENTATION_PLAN.md P1-T09): the first real game
-        # check, ironclad_evidence_completeness, added on top of 1.0.0's
+        # 1.2.0 (PHASE_2_IMPLEMENTATION_PLAN.md P2-T09 negative case 1): adds
+        # ironclad_replay_determinism on top of 1.1.0's evidence_completeness
+        # (PHASE_1_IMPLEMENTATION_PLAN.md P1-T09), on top of 1.0.0's
         # schema-only checks (PHASE_0_IMPLEMENTATION_PLAN.md P0-T08 shipped
         # those alone so the Phase 0 smoke test (G0) could exercise the real
-        # Governator<->Assayer bridge before any gameplay existed). Additive:
-        # the new check passes deterministically on a summary with no
-        # evidence_completeness block, so the already-closed G0 contract's
-        # summaries still evaluate exactly as before. The remaining five
-        # ironclad_* check kinds (temporal, replay, statistical, performance,
-        # visual) land in Phases 2-3, on top of this same profile lineage.
-        "version": "1.1.0",
+        # Governator<->Assayer bridge before any gameplay existed). Additive
+        # at every step: each new check passes deterministically on a
+        # summary with no corresponding block, so every already-closed
+        # contract's summaries (G0, G1, and P2-T09's own positive path) still
+        # evaluate exactly as before. Without this check the profile had no
+        # way to fail a run whose bash validators only check *file presence*
+        # (Landlocked, no python) while forge.assay.replay.check_replay
+        # itself reported a real command-sequence/event/checksum/transform
+        # divergence inside assay-input.json — the same class of gap
+        # P0-T08's wire-format correction and P1-T09's evidence_completeness
+        # addition each found and closed for their own artifacts. The
+        # remaining four ironclad_* check kinds (temporal, statistical,
+        # performance, visual) land in Phase 3, on top of this same profile
+        # lineage.
+        "version": "1.2.0",
         "enforcement": "blocking",
         "on_fail": "quarantine",
         "on_error": "quarantine",
@@ -182,6 +191,11 @@ PROFILES = {
             # populated must be non-empty. No-op (passes) when the block is
             # absent, so Phase 0 summaries are unaffected.
             {"kind": "ironclad_evidence_completeness", "args": {}},
+            # replay_determinism: Phase 2's first real functional check —
+            # forge.assay.replay.check_replay's own verdict on the recorded
+            # runs must be "pass". No-op (passes) when the block is absent,
+            # so Phase 0/Phase 1 summaries are unaffected.
+            {"kind": "ironclad_replay_determinism", "args": {}},
         ],
     },
 }
@@ -270,6 +284,10 @@ def _build_check(spec):
     elif kind == "ironclad_evidence_completeness":
         field = args.get("field", "content")
         base = checks_mod.ironclad_evidence_completeness(field)
+        resolved_args = {"field": field}
+    elif kind == "ironclad_replay_determinism":
+        field = args.get("field", "content")
+        base = checks_mod.ironclad_replay_determinism(field)
         resolved_args = {"field": field}
     else:
         raise ValueError(f"unknown check kind: {kind}")

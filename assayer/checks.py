@@ -452,6 +452,48 @@ def ironclad_evidence_completeness(field="content"):
     return Check("ironclad_evidence_completeness", fn)
 
 
+def ironclad_replay_determinism(field="content"):
+    """ironclad-forge P2-T09 negative case 1: `item[field]` is the same
+    JSON-encoded ironclad-run-summary-1 document `json_field_required`/
+    `ironclad_evidence_completeness` parse. Its optional `replay_determinism`
+    block (forge.assay.replay.check_replay's own return dict, written by
+    forge.evidence.summarize whenever any replay.icreplay exists under the
+    run) must carry `verdict: "pass"` — any other verdict (currently only
+    "fail") is a real, live-caught divergence between recorded runs of the
+    same scenario/seed, and the detail names the diverging tick/actor/
+    difference kind so a quarantine reads the same way check_replay's own
+    stdout does.
+
+    A summary with no `replay_determinism` block at all passes
+    deterministically — every ironclad-run-v1 summary before P2-T07 (Phase 0,
+    Phase 1) never had one, and this check must stay additive over those
+    already-closed contracts rather than retroactively failing them."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if "replay_determinism" not in parsed:
+            return True, "no replay_determinism declared, nothing to check"
+        result = parsed["replay_determinism"]
+        if not isinstance(result, dict):
+            return False, "replay_determinism is not an object"
+        verdict = result.get("verdict")
+        if verdict == "pass":
+            return True, "ok"
+        return False, (
+            f"replay_determinism verdict={verdict!r} scenario={result.get('scenario')!r} "
+            f"difference={result.get('difference')!r} tick={result.get('tick')!r} "
+            f"actor={result.get('actor')!r}"
+        )
+
+    return Check("ironclad_replay_determinism", fn)
+
+
 def dedup(store, pipeline, hash_getter, failure_policy="advisory"):
     if failure_policy not in ("fail", "advisory", "skip"):
         raise ValueError("dedup failure_policy must be one of: fail, advisory, skip")

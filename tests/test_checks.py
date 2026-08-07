@@ -436,6 +436,53 @@ class IroncladEvidenceCompletenessCheckTests(unittest.TestCase):
         self.assertEqual(check.name, "ironclad_evidence_completeness")
 
 
+class IroncladReplayDeterminismCheckTests(unittest.TestCase):
+    def _item(self, summary):
+        return {"content": json.dumps(summary)}
+
+    def test_pass_when_no_replay_determinism_block(self):
+        # Phase 0/Phase 1 shape: no replay files existed yet -- must not
+        # retroactively fail already-closed G0/G1 summaries.
+        check = checks.ironclad_replay_determinism()
+        ok, detail = check(self._item({"run_id": "R1", "contract_id": "phase1-demo"}))
+        self.assertTrue(ok)
+        self.assertIn("nothing to check", detail)
+
+    def test_pass_when_verdict_is_pass(self):
+        check = checks.ironclad_replay_determinism()
+        ok, _ = check(self._item({"replay_determinism": {"verdict": "pass", "runs": 20}}))
+        self.assertTrue(ok)
+
+    def test_fail_names_diverging_tick_and_actor(self):
+        check = checks.ironclad_replay_determinism()
+        ok, detail = check(self._item({
+            "replay_determinism": {
+                "verdict": "fail", "scenario": "phase2_walk_straight",
+                "difference": "command_sequence", "tick": 6, "actor": "A",
+            },
+        }))
+        self.assertFalse(ok)
+        self.assertIn("tick=6", detail)
+        self.assertIn("actor='A'", detail)
+        self.assertIn("command_sequence", detail)
+
+    def test_fail_when_block_not_an_object(self):
+        check = checks.ironclad_replay_determinism()
+        ok, detail = check(self._item({"replay_determinism": "nope"}))
+        self.assertFalse(ok)
+        self.assertIn("not an object", detail)
+
+    def test_fail_when_content_not_valid_json(self):
+        check = checks.ironclad_replay_determinism()
+        ok, detail = check({"content": "{not valid"})
+        self.assertFalse(ok)
+        self.assertIn("not valid JSON", detail)
+
+    def test_name(self):
+        check = checks.ironclad_replay_determinism()
+        self.assertEqual(check.name, "ironclad_replay_determinism")
+
+
 class DedupCheckTests(unittest.TestCase):
     def test_pass_when_not_seen(self):
         store = FakeStore()

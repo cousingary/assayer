@@ -40,19 +40,26 @@ class ProfileVersionTests(unittest.TestCase):
         v2 = profiles.get_profile("coding-output-v2")
         self.assertEqual(v2["enforcement"], "blocking")
 
-    def test_ironclad_run_v1_is_blocking_and_1_1_0(self):
-        # PHASE_1_IMPLEMENTATION_PLAN.md P1-T09: v1.1.0 adds the first real
-        # game check, ironclad_evidence_completeness, on top of 1.0.0's
-        # schema-only checks. The remaining five ironclad_* kinds still
-        # don't exist yet.
+    def test_ironclad_run_v1_is_blocking_and_1_2_0(self):
+        # PHASE_2_IMPLEMENTATION_PLAN.md P2-T09 negative case 1: v1.2.0 adds
+        # ironclad_replay_determinism on top of v1.1.0's
+        # ironclad_evidence_completeness, on top of 1.0.0's schema-only
+        # checks. The remaining four ironclad_* kinds still don't exist yet.
         profile = profiles.get_profile("ironclad-run-v1")
-        self.assertEqual(profile["version"], "1.1.0")
+        self.assertEqual(profile["version"], "1.2.0")
         self.assertEqual(profile["enforcement"], "blocking")
         self.assertEqual(profile["on_fail"], "quarantine")
         self.assertEqual(profile["on_error"], "quarantine")
         kinds = [spec["kind"] for spec in profile["checks"]]
         self.assertEqual(
-            kinds, ["schema", "json_field_required", "schema", "ironclad_evidence_completeness"]
+            kinds,
+            [
+                "schema",
+                "json_field_required",
+                "schema",
+                "ironclad_evidence_completeness",
+                "ironclad_replay_determinism",
+            ],
         )
 
     def test_version_participates_in_profile_definition_hash(self):
@@ -124,8 +131,8 @@ class BuildChecksTests(unittest.TestCase):
         self.assertIn("file_path_consistency", names)
         self.assertIn("domain_validator", names)
 
-    def test_ironclad_run_v1_builds_four_distinctly_named_checks(self):
-        # Two of the four share kind "schema" -- _build_check's
+    def test_ironclad_run_v1_builds_five_distinctly_named_checks(self):
+        # Two of the five share kind "schema" -- _build_check's
         # rename-on-name path is what keeps them from colliding in
         # verify()'s results dict.
         profile = profiles.get_profile("ironclad-run-v1")
@@ -133,7 +140,13 @@ class BuildChecksTests(unittest.TestCase):
         names = [c.name for c in live_checks]
         self.assertEqual(
             names,
-            ["content_present", "required_fields", "artifact_schema", "ironclad_evidence_completeness"],
+            [
+                "content_present",
+                "required_fields",
+                "artifact_schema",
+                "ironclad_evidence_completeness",
+                "ironclad_replay_determinism",
+            ],
         )
 
 
