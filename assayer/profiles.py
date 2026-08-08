@@ -143,26 +143,23 @@ PROFILES = {
         ],
     },
     "ironclad-run-v1": {
-        # 1.2.0 (PHASE_2_IMPLEMENTATION_PLAN.md P2-T09 negative case 1): adds
-        # ironclad_replay_determinism on top of 1.1.0's evidence_completeness
-        # (PHASE_1_IMPLEMENTATION_PLAN.md P1-T09), on top of 1.0.0's
-        # schema-only checks (PHASE_0_IMPLEMENTATION_PLAN.md P0-T08 shipped
-        # those alone so the Phase 0 smoke test (G0) could exercise the real
-        # Governator<->Assayer bridge before any gameplay existed). Additive
-        # at every step: each new check passes deterministically on a
-        # summary with no corresponding block, so every already-closed
-        # contract's summaries (G0, G1, and P2-T09's own positive path) still
-        # evaluate exactly as before. Without this check the profile had no
-        # way to fail a run whose bash validators only check *file presence*
-        # (Landlocked, no python) while forge.assay.replay.check_replay
-        # itself reported a real command-sequence/event/checksum/transform
-        # divergence inside assay-input.json — the same class of gap
-        # P0-T08's wire-format correction and P1-T09's evidence_completeness
-        # addition each found and closed for their own artifacts. The
-        # remaining four ironclad_* check kinds (temporal, statistical,
-        # performance, visual) land in Phase 3, on top of this same profile
-        # lineage.
-        "version": "1.2.0",
+        # 1.3.0 (PHASE_3_IMPLEMENTATION_PLAN.md P3-T12): adds
+        # ironclad_invariants, ironclad_scenario_coverage, and
+        # ironclad_requirements_met — the three checks ASSAYER_GAME_PLAN.md
+        # §5/§6 designed for the first profile version that can say whether
+        # the *game* worked, on top of 1.2.0's replay_determinism
+        # (PHASE_2_IMPLEMENTATION_PLAN.md P2-T09 negative case 1), 1.1.0's
+        # evidence_completeness (PHASE_1_IMPLEMENTATION_PLAN.md P1-T09), and
+        # 1.0.0's schema-only checks (PHASE_0_IMPLEMENTATION_PLAN.md P0-T08
+        # shipped those alone so the Phase 0 smoke test (G0) could exercise
+        # the real Governator<->Assayer bridge before any gameplay existed).
+        # Additive at every step: each new check passes deterministically on
+        # a summary with no corresponding block (or the empty {} / [] every
+        # Phase 0/1/2 summary shipped), so every already-closed contract's
+        # summaries (G0, G1, G2) still evaluate exactly as before.
+        # ironclad_performance_budget is the sixth designed check and lands
+        # with P3-T14, gated on Q7 — deliberately not in this bump.
+        "version": "1.3.0",
         "enforcement": "blocking",
         "on_fail": "quarantine",
         "on_error": "quarantine",
@@ -196,6 +193,18 @@ PROFILES = {
             # runs must be "pass". No-op (passes) when the block is absent,
             # so Phase 0/Phase 1 summaries are unaffected.
             {"kind": "ironclad_replay_determinism", "args": {}},
+            # invariants: every count in the summary's invariants block is 0
+            # and failed_invariant_names is empty. No-op (passes) on the
+            # empty {} block Phase 0/1/2 summaries shipped.
+            {"kind": "ironclad_invariants", "args": {}},
+            # scenario_coverage: executed >= required for scenarios and both
+            # run classes — the check that fails a clean-looking summary from
+            # an incomplete run (R-10). No-op (passes) on the empty {} block.
+            {"kind": "ironclad_scenario_coverage", "args": {}},
+            # requirements_met: every requirement entry carries result
+            # "pass". No-op (passes) on the empty [] list Phase 0/1/2
+            # summaries shipped.
+            {"kind": "ironclad_requirements_met", "args": {}},
         ],
     },
 }
@@ -288,6 +297,18 @@ def _build_check(spec):
     elif kind == "ironclad_replay_determinism":
         field = args.get("field", "content")
         base = checks_mod.ironclad_replay_determinism(field)
+        resolved_args = {"field": field}
+    elif kind == "ironclad_invariants":
+        field = args.get("field", "content")
+        base = checks_mod.ironclad_invariants(field)
+        resolved_args = {"field": field}
+    elif kind == "ironclad_scenario_coverage":
+        field = args.get("field", "content")
+        base = checks_mod.ironclad_scenario_coverage(field)
+        resolved_args = {"field": field}
+    elif kind == "ironclad_requirements_met":
+        field = args.get("field", "content")
+        base = checks_mod.ironclad_requirements_met(field)
         resolved_args = {"field": field}
     else:
         raise ValueError(f"unknown check kind: {kind}")

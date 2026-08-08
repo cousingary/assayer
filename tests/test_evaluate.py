@@ -654,5 +654,95 @@ class IroncladRunV1ReplayDeterminismEvaluateTests(unittest.TestCase):
         self.assertIn("ironclad_replay_determinism", verdict["failed_checks"])
 
 
+class IroncladRunV1Phase3EvaluateTests(unittest.TestCase):
+    """PHASE_3_IMPLEMENTATION_PLAN.md P3-T12's three new checks through the
+    real bridge shape (payload={"content": json.dumps(...)}), same as the
+    classes above — plus the additive regression: the exact block shapes
+    every Phase 0/1/2 summary shipped ({} / {} / []) must still pass 1.3.0."""
+
+    def _summary_request(self, **blocks):
+        summary = {"run_id": "RUN-2026-000013", "contract_id": "grapple-directional-fall-001"}
+        summary.update(blocks)
+        return base_request(check_profile="ironclad-run-v1", payload={"content": json.dumps(summary)})
+
+    def test_pass_verdict_on_fully_populated_summary(self):
+        req = self._summary_request(
+            coverage={
+                "scenarios_required": 11, "scenarios_executed": 11,
+                "deterministic_runs_required": 220, "deterministic_runs_executed": 220,
+                "randomized_runs_required": 200, "randomized_runs_executed": 200,
+            },
+            invariants={
+                "forbidden_state_transitions": 0, "duplicate_impacts": 0,
+                "out_of_bounds": 0, "deadlocks": 0, "failed_invariant_names": [],
+            },
+            requirements=[
+                {"id": "R1", "verified_by": "functional", "result": "pass"},
+                {"id": "R2", "verified_by": "temporal", "result": "pass"},
+                {"id": "R3", "verified_by": "functional", "result": "pass"},
+                {"id": "R4", "verified_by": "temporal", "result": "pass"},
+                {"id": "R5", "verified_by": "functional", "result": "pass"},
+                {"id": "R6", "verified_by": "replay", "result": "pass"},
+            ],
+        )
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "pass", verdict)
+        self.assertEqual(verdict["failed_checks"], [])
+
+    def test_pass_verdict_on_phase0_1_2_block_shapes(self):
+        # The additive regression: coverage {} + invariants {} +
+        # requirements [] is what every closed G0/G1/G2 bundle carries.
+        req = self._summary_request(coverage={}, invariants={}, requirements=[])
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "pass", verdict)
+        self.assertEqual(verdict["failed_checks"], [])
+
+    def test_fail_verdict_coverage_shortfall(self):
+        # G3 negative case 4's exact shape: eleven required, five executed.
+        req = self._summary_request(
+            coverage={
+                "scenarios_required": 11, "scenarios_executed": 5,
+                "deterministic_runs_required": 220, "deterministic_runs_executed": 5,
+                "randomized_runs_required": 200, "randomized_runs_executed": 0,
+            },
+            invariants={"failed_invariant_names": []},
+            requirements=[{"id": "R1", "verified_by": "functional", "result": "pass"}],
+        )
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("ironclad_scenario_coverage", verdict["failed_checks"])
+        self.assertNotIn("ironclad_invariants", verdict["failed_checks"])
+        self.assertNotIn("ironclad_requirements_met", verdict["failed_checks"])
+
+    def test_fail_verdict_nonzero_invariant(self):
+        req = self._summary_request(
+            invariants={"duplicate_impacts": 1, "failed_invariant_names": ["impact_cardinality"]},
+        )
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("ironclad_invariants", verdict["failed_checks"])
+
+    def test_fail_verdict_unmet_requirement(self):
+        req = self._summary_request(
+            requirements=[
+                {"id": "R1", "verified_by": "functional", "result": "pass"},
+                {"id": "R2", "verified_by": "temporal", "result": "fail"},
+            ],
+        )
+        proc = run_evaluate(req, profile="ironclad-run-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        verdict = json.loads(proc.stdout)
+        self.assertEqual(verdict["verdict"], "fail")
+        self.assertIn("ironclad_requirements_met", verdict["failed_checks"])
+
+
 if __name__ == "__main__":
     unittest.main()

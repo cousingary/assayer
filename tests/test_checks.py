@@ -483,6 +483,223 @@ class IroncladReplayDeterminismCheckTests(unittest.TestCase):
         self.assertEqual(check.name, "ironclad_replay_determinism")
 
 
+class IroncladInvariantsCheckTests(unittest.TestCase):
+    def _item(self, summary):
+        return {"content": json.dumps(summary)}
+
+    def test_pass_when_no_invariants_block(self):
+        # Phase 0 shape: no game content, no block at all -- must not
+        # retroactively fail the already-closed G0 summaries.
+        check = checks.ironclad_invariants()
+        ok, detail = check(self._item({"run_id": "R1", "contract_id": "phase0-smoke"}))
+        self.assertTrue(ok)
+        self.assertIn("nothing to check", detail)
+
+    def test_pass_when_block_is_the_phase0_empty_dict(self):
+        # Every Phase 0/1/2 summary shipped "invariants": {} -- the additive
+        # shape must treat that exactly like an absent block.
+        check = checks.ironclad_invariants()
+        ok, _ = check(self._item({"invariants": {}}))
+        self.assertTrue(ok)
+
+    def test_pass_when_all_counts_zero_and_no_failed_names(self):
+        check = checks.ironclad_invariants()
+        ok, _ = check(self._item({"invariants": {
+            "forbidden_state_transitions": 0, "duplicate_impacts": 0,
+            "out_of_bounds": 0, "deadlocks": 0, "failed_invariant_names": [],
+        }}))
+        self.assertTrue(ok)
+
+    def test_fail_names_nonzero_count(self):
+        check = checks.ironclad_invariants()
+        ok, detail = check(self._item({"invariants": {"duplicate_impacts": 2, "deadlocks": 0}}))
+        self.assertFalse(ok)
+        self.assertIn("duplicate_impacts=2", detail)
+        self.assertNotIn("deadlocks", detail)
+
+    def test_fail_names_failed_invariant_names(self):
+        check = checks.ironclad_invariants()
+        ok, detail = check(self._item({"invariants": {"failed_invariant_names": ["impact_cardinality", "grounded_cardinality"]}}))
+        self.assertFalse(ok)
+        self.assertIn("impact_cardinality", detail)
+        self.assertIn("grounded_cardinality", detail)
+
+    def test_fail_when_count_is_not_an_integer(self):
+        # A corrupted summary cannot read as "zero".
+        check = checks.ironclad_invariants()
+        ok, detail = check(self._item({"invariants": {"duplicate_impacts": "0"}}))
+        self.assertFalse(ok)
+        self.assertIn("duplicate_impacts", detail)
+
+    def test_fail_when_block_not_an_object(self):
+        check = checks.ironclad_invariants()
+        ok, detail = check(self._item({"invariants": "nope"}))
+        self.assertFalse(ok)
+        self.assertIn("not an object", detail)
+
+    def test_fail_when_content_not_valid_json(self):
+        check = checks.ironclad_invariants()
+        ok, detail = check({"content": "{not valid"})
+        self.assertFalse(ok)
+        self.assertIn("not valid JSON", detail)
+
+    def test_name(self):
+        check = checks.ironclad_invariants()
+        self.assertEqual(check.name, "ironclad_invariants")
+
+
+class IroncladScenarioCoverageCheckTests(unittest.TestCase):
+    def _item(self, summary):
+        return {"content": json.dumps(summary)}
+
+    def _full(self, **overrides):
+        coverage = {
+            "scenarios_required": 11, "scenarios_executed": 11,
+            "deterministic_runs_required": 220, "deterministic_runs_executed": 220,
+            "randomized_runs_required": 200, "randomized_runs_executed": 200,
+        }
+        coverage.update(overrides)
+        return {"coverage": coverage}
+
+    def test_pass_when_no_coverage_block(self):
+        # Phase 0 shape -- must not retroactively fail closed G0 summaries.
+        check = checks.ironclad_scenario_coverage()
+        ok, detail = check(self._item({"run_id": "R1", "contract_id": "phase0-smoke"}))
+        self.assertTrue(ok)
+        self.assertIn("nothing to check", detail)
+
+    def test_pass_when_block_is_the_phase0_empty_dict(self):
+        check = checks.ironclad_scenario_coverage()
+        ok, _ = check(self._item({"coverage": {}}))
+        self.assertTrue(ok)
+
+    def test_pass_when_executed_equals_required(self):
+        check = checks.ironclad_scenario_coverage()
+        ok, _ = check(self._item(self._full()))
+        self.assertTrue(ok)
+
+    def test_pass_when_executed_exceeds_required(self):
+        # Playback runs push deterministic executed past required (G2's
+        # 126-vs-120 shape); coverage is a floor, not an equality.
+        check = checks.ironclad_scenario_coverage()
+        ok, _ = check(self._item(self._full(deterministic_runs_executed=231)))
+        self.assertTrue(ok)
+
+    def test_fail_names_scenario_shortfall(self):
+        # G3 negative case 4: the contract requires eleven scenarios, five ran.
+        check = checks.ironclad_scenario_coverage()
+        ok, detail = check(self._item(self._full(scenarios_executed=5)))
+        self.assertFalse(ok)
+        self.assertIn("scenarios executed 5 < required 11", detail)
+
+    def test_fail_names_randomized_shortfall(self):
+        check = checks.ironclad_scenario_coverage()
+        ok, detail = check(self._item(self._full(randomized_runs_executed=0)))
+        self.assertFalse(ok)
+        self.assertIn("randomized runs executed 0 < required 200", detail)
+
+    def test_fail_when_executed_field_absent(self):
+        # A required count with no executed count reads as nothing ran.
+        check = checks.ironclad_scenario_coverage()
+        summary = self._full()
+        del summary["coverage"]["deterministic_runs_executed"]
+        ok, detail = check(self._item(summary))
+        self.assertFalse(ok)
+        self.assertIn("deterministic runs executed 0 < required 220", detail)
+
+    def test_fail_when_required_not_an_integer(self):
+        check = checks.ironclad_scenario_coverage()
+        ok, detail = check(self._item(self._full(scenarios_required="11")))
+        self.assertFalse(ok)
+        self.assertIn("not an integer", detail)
+
+    def test_fail_when_block_not_an_object(self):
+        check = checks.ironclad_scenario_coverage()
+        ok, detail = check(self._item({"coverage": "nope"}))
+        self.assertFalse(ok)
+        self.assertIn("not an object", detail)
+
+    def test_fail_when_content_not_valid_json(self):
+        check = checks.ironclad_scenario_coverage()
+        ok, detail = check({"content": "{not valid"})
+        self.assertFalse(ok)
+        self.assertIn("not valid JSON", detail)
+
+    def test_name(self):
+        check = checks.ironclad_scenario_coverage()
+        self.assertEqual(check.name, "ironclad_scenario_coverage")
+
+
+class IroncladRequirementsMetCheckTests(unittest.TestCase):
+    def _item(self, summary):
+        return {"content": json.dumps(summary)}
+
+    def _all_pass(self):
+        return {"requirements": [
+            {"id": "R1", "verified_by": "functional", "result": "pass"},
+            {"id": "R2", "verified_by": "temporal", "result": "pass"},
+            {"id": "R6", "verified_by": "replay", "result": "pass"},
+        ]}
+
+    def test_pass_when_no_requirements_block(self):
+        # Phase 0 shape -- must not retroactively fail closed G0 summaries.
+        check = checks.ironclad_requirements_met()
+        ok, detail = check(self._item({"run_id": "R1", "contract_id": "phase0-smoke"}))
+        self.assertTrue(ok)
+        self.assertIn("nothing to check", detail)
+
+    def test_pass_when_block_is_the_phase0_empty_list(self):
+        check = checks.ironclad_requirements_met()
+        ok, _ = check(self._item({"requirements": []}))
+        self.assertTrue(ok)
+
+    def test_pass_when_every_result_is_pass(self):
+        check = checks.ironclad_requirements_met()
+        ok, _ = check(self._item(self._all_pass()))
+        self.assertTrue(ok)
+
+    def test_fail_names_unmet_requirement_id(self):
+        summary = self._all_pass()
+        summary["requirements"][1]["result"] = "fail"
+        check = checks.ironclad_requirements_met()
+        ok, detail = check(self._item(summary))
+        self.assertFalse(ok)
+        self.assertIn("R2", detail)
+        self.assertNotIn("R1", detail)
+
+    def test_fail_on_not_applicable_result_too(self):
+        # "pass" is the only result that satisfies a requirement — a verifier
+        # that found nothing to verify did not verify the requirement.
+        summary = self._all_pass()
+        summary["requirements"][2]["result"] = "not_applicable"
+        check = checks.ironclad_requirements_met()
+        ok, detail = check(self._item(summary))
+        self.assertFalse(ok)
+        self.assertIn("R6", detail)
+
+    def test_fail_when_entry_not_a_dict(self):
+        check = checks.ironclad_requirements_met()
+        ok, detail = check(self._item({"requirements": ["not-a-dict"]}))
+        self.assertFalse(ok)
+        self.assertIn("not-a-dict", detail)
+
+    def test_fail_when_block_not_a_list(self):
+        check = checks.ironclad_requirements_met()
+        ok, detail = check(self._item({"requirements": "nope"}))
+        self.assertFalse(ok)
+        self.assertIn("not a list", detail)
+
+    def test_fail_when_content_not_valid_json(self):
+        check = checks.ironclad_requirements_met()
+        ok, detail = check({"content": "{not valid"})
+        self.assertFalse(ok)
+        self.assertIn("not valid JSON", detail)
+
+    def test_name(self):
+        check = checks.ironclad_requirements_met()
+        self.assertEqual(check.name, "ironclad_requirements_met")
+
+
 class DedupCheckTests(unittest.TestCase):
     def test_pass_when_not_seen(self):
         store = FakeStore()

@@ -494,6 +494,141 @@ def ironclad_replay_determinism(field="content"):
     return Check("ironclad_replay_determinism", fn)
 
 
+def ironclad_invariants(field="content"):
+    """ironclad-forge P3-T12: `item[field]` is the same JSON-encoded
+    ironclad-run-summary-1 document the other ironclad_* checks parse. Its
+    optional `invariants` block (CONTRACTS_AND_SCHEMAS.md §11, populated by
+    forge.evidence.summarize from the functional/temporal families) carries
+    integer counts plus `failed_invariant_names`; the pass condition is every
+    count 0 and the name list empty. Failure detail names every non-zero
+    count and every failed check so a quarantine reads the way the forge-side
+    assay's own stdout does.
+
+    A summary with no `invariants` block — or the empty `{}` every Phase 0/1/2
+    summary shipped — passes deterministically: this check must stay additive
+    over those already-closed contracts rather than retroactively failing
+    them."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if not parsed.get("invariants"):
+            return True, "no invariants declared, nothing to check"
+        invariants = parsed["invariants"]
+        if not isinstance(invariants, dict):
+            return False, "invariants is not an object"
+        bad = []
+        for key, value in sorted(invariants.items()):
+            if key == "failed_invariant_names":
+                continue
+            if not isinstance(value, int) or isinstance(value, bool) or value != 0:
+                bad.append(f"{key}={value!r}")
+        failed_names = invariants.get("failed_invariant_names", [])
+        if not isinstance(failed_names, list):
+            bad.append(f"failed_invariant_names={failed_names!r}")
+        elif failed_names:
+            bad.append(f"failed_invariant_names={sorted(map(str, failed_names))}")
+        if bad:
+            return False, f"invariants violated: {'; '.join(bad)}"
+        return True, "ok"
+
+    return Check("ironclad_invariants", fn)
+
+
+def ironclad_scenario_coverage(field="content"):
+    """ironclad-forge P3-T12: `item[field]` is the same JSON-encoded
+    ironclad-run-summary-1 document the other ironclad_* checks parse. Its
+    optional `coverage` block (CONTRACTS_AND_SCHEMAS.md §11) carries required
+    vs executed counts for scenarios and for both run classes; the pass
+    condition is executed >= required for every declared pair. This is the
+    check ASSAYER_GAME_PLAN.md §6 singles out: without it, an agent that runs
+    3 of 11 scenarios and passes all 3 produces a clean-looking summary —
+    coverage is checked before results are believed.
+
+    A summary with no `coverage` block — or the empty `{}` every Phase 0/1/2
+    summary shipped — passes deterministically, same additive shape as the
+    other ironclad_* checks. A pair whose required field is present but whose
+    executed field is absent reads as executed 0 (nothing ran)."""
+
+    _PAIRS = (
+        ("scenarios", "scenarios_required", "scenarios_executed"),
+        ("deterministic runs", "deterministic_runs_required", "deterministic_runs_executed"),
+        ("randomized runs", "randomized_runs_required", "randomized_runs_executed"),
+    )
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if not parsed.get("coverage"):
+            return True, "no coverage declared, nothing to check"
+        coverage = parsed["coverage"]
+        if not isinstance(coverage, dict):
+            return False, "coverage is not an object"
+        shortfalls = []
+        for label, required_key, executed_key in _PAIRS:
+            required = coverage.get(required_key)
+            if required is None:
+                continue
+            if not isinstance(required, int) or isinstance(required, bool):
+                shortfalls.append(f"{label} required={required!r} is not an integer")
+                continue
+            executed = coverage.get(executed_key, 0)
+            if not isinstance(executed, int) or isinstance(executed, bool) or executed < required:
+                shortfalls.append(f"{label} executed {executed!r} < required {required!r}")
+        if shortfalls:
+            return False, f"coverage shortfall: {'; '.join(shortfalls)}"
+        return True, "ok"
+
+    return Check("ironclad_scenario_coverage", fn)
+
+
+def ironclad_requirements_met(field="content"):
+    """ironclad-forge P3-T12: `item[field]` is the same JSON-encoded
+    ironclad-run-summary-1 document the other ironclad_* checks parse. Its
+    optional `requirements` list (one entry per mechanic-contract requirement
+    R1-R6, each with id/verified_by/result) passes only when every entry's
+    result is exactly "pass"; failure detail names every unmet requirement id.
+
+    A summary with no `requirements` list — or the empty `[]` every Phase
+    0/1/2 summary shipped — passes deterministically, same additive shape as
+    the other ironclad_* checks."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if not parsed.get("requirements"):
+            return True, "no requirements declared, nothing to check"
+        requirements = parsed["requirements"]
+        if not isinstance(requirements, list):
+            return False, "requirements is not a list"
+        unmet = []
+        for entry in requirements:
+            if not isinstance(entry, dict):
+                unmet.append(repr(entry))
+            elif entry.get("result") != "pass":
+                unmet.append(str(entry.get("id", "<no id>")))
+        if unmet:
+            return False, f"requirements not met: {sorted(unmet)}"
+        return True, "ok"
+
+    return Check("ironclad_requirements_met", fn)
+
+
 def dedup(store, pipeline, hash_getter, failure_policy="advisory"):
     if failure_policy not in ("fail", "advisory", "skip"):
         raise ValueError("dedup failure_policy must be one of: fail, advisory, skip")
