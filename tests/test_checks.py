@@ -700,6 +700,111 @@ class IroncladRequirementsMetCheckTests(unittest.TestCase):
         self.assertEqual(check.name, "ironclad_requirements_met")
 
 
+class IroncladPerformanceBudgetCheckTests(unittest.TestCase):
+    def _item(self, summary):
+        return {"content": json.dumps(summary)}
+
+    def _full(self, **overrides):
+        performance = {
+            "mode": "advisory",
+            "within_budget": True,
+            "toolchain_match": True,
+            "toolchain_mismatches": [],
+            "frame_time_p95_ms": 0,
+            "budget_p95_ms": 16.6,
+            "peak_memory_mb": 1594,
+            "budget_memory_mb": 6144,
+        }
+        performance.update(overrides)
+        return {"performance": performance}
+
+    def test_pass_when_no_performance_block(self):
+        # Phase 0 shape -- must not retroactively fail closed G0 summaries.
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item({"run_id": "R1", "contract_id": "phase0-smoke"}))
+        self.assertTrue(ok)
+        self.assertIn("nothing to check", detail)
+
+    def test_pass_when_block_is_the_empty_dict(self):
+        check = checks.ironclad_performance_budget()
+        ok, _ = check(self._item({"performance": {}}))
+        self.assertTrue(ok)
+
+    def test_pass_when_within_budget_advisory(self):
+        check = checks.ironclad_performance_budget()
+        ok, _ = check(self._item(self._full()))
+        self.assertTrue(ok)
+
+    def test_advisory_breach_passes_with_escalation(self):
+        # Q7 open: provisional budgets escalate to human review, never block.
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item(self._full(within_budget=False, frame_time_p95_ms=25)))
+        self.assertTrue(ok)
+        self.assertIn("advisory escalation", detail)
+        self.assertIn("within_budget is not true", detail)
+
+    def test_blocking_breach_fails(self):
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item(self._full(mode="blocking", within_budget=False)))
+        self.assertFalse(ok)
+        self.assertIn("within_budget is not true", detail)
+
+    def test_toolchain_mismatch_fails_in_advisory_mode(self):
+        # The one layer that blocks regardless of Q7's mode.
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item(self._full(
+            toolchain_match=False,
+            toolchain_mismatches=["unreal.version: pinned '5.8.1', got '5.9.0'"],
+        )))
+        self.assertFalse(ok)
+        self.assertIn("toolchain mismatch", detail)
+        self.assertIn("unreal.version", detail)
+
+    def test_toolchain_mismatch_fails_in_blocking_mode(self):
+        check = checks.ironclad_performance_budget()
+        ok, _ = check(self._item(self._full(mode="blocking", toolchain_match=False)))
+        self.assertFalse(ok)
+
+    def test_missing_toolchain_match_fails(self):
+        # A block that declares a mode but no toolchain identity is refused.
+        summary = self._full()
+        del summary["performance"]["toolchain_match"]
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item(summary))
+        self.assertFalse(ok)
+        self.assertIn("toolchain mismatch", detail)
+
+    def test_fail_when_mode_missing(self):
+        summary = self._full()
+        del summary["performance"]["mode"]
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item(summary))
+        self.assertFalse(ok)
+        self.assertIn("mode", detail)
+
+    def test_fail_when_mode_unrecognized(self):
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item(self._full(mode="vibes")))
+        self.assertFalse(ok)
+        self.assertIn("'vibes'", detail)
+
+    def test_fail_when_block_not_an_object(self):
+        check = checks.ironclad_performance_budget()
+        ok, detail = check(self._item({"performance": "nope"}))
+        self.assertFalse(ok)
+        self.assertIn("not an object", detail)
+
+    def test_fail_when_content_not_valid_json(self):
+        check = checks.ironclad_performance_budget()
+        ok, detail = check({"content": "{not valid"})
+        self.assertFalse(ok)
+        self.assertIn("not valid JSON", detail)
+
+    def test_name(self):
+        check = checks.ironclad_performance_budget()
+        self.assertEqual(check.name, "ironclad_performance_budget")
+
+
 class DedupCheckTests(unittest.TestCase):
     def test_pass_when_not_seen(self):
         store = FakeStore()

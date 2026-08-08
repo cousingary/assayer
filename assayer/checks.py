@@ -629,6 +629,73 @@ def ironclad_requirements_met(field="content"):
     return Check("ironclad_requirements_met", fn)
 
 
+def ironclad_performance_budget(field="content"):
+    """ironclad-forge P3-T14: `item[field]` is the same JSON-encoded
+    ironclad-run-summary-1 document the other ironclad_* checks parse. Its
+    optional `performance` block (CONTRACTS_AND_SCHEMAS.md §11, populated by
+    forge.evidence.summarize from forge.assay.performance) carries the
+    measured p95 frame time / peak memory / telemetry overhead against the
+    declared budgets, the toolchain-match result, and the mode the comparison
+    ran in. ASSAYER_GAME_PLAN.md §6's pass condition — "within_budget true
+    and no budget field exceeded" — is the blocking-mode reading; the Q7 fork
+    (PHASE_3_IMPLEMENTATION_PLAN.md P3-T14) adds the advisory half, so the
+    check enforces in two layers:
+
+    - `toolchain_match` must be true in EVERY mode — "a performance number
+      measured on an unpinned toolchain is not comparable to the baseline it
+      is being compared against" (ASSAYER_GAME_PLAN.md §3.4). A missing or
+      false toolchain_match fails regardless of mode.
+    - Budget breaches (within_budget false) fail only when `mode` is
+      "blocking" (Q7 answered, real budgets). Under "advisory" (Q7 open,
+      MATCHLAB_PLAN.md §11's provisional budgets) the same breach passes with
+      the escalation recorded in the detail — measured, reported, escalated
+      to human review, never blocking. A budget gate against a guessed number
+      is ASSAYER_GAME_PLAN.md §3.5's coin flip wearing a lab coat.
+
+    A block that declares neither recognized mode fails: the report must say
+    which mode it ran in. A summary with no `performance` block at all passes
+    deterministically — every summary before P3-T14 (Phases 0-2, and any run
+    whose telemetry carries no ScenarioCompleted performance metrics) never
+    had one, and this check must stay additive over those already-closed
+    contracts rather than retroactively failing them."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            return False, f"{field} is not valid JSON: {exc}"
+        if not parsed.get("performance"):
+            return True, "no performance declared, nothing to check"
+        performance = parsed["performance"]
+        if not isinstance(performance, dict):
+            return False, "performance is not an object"
+        mode = performance.get("mode")
+        if mode not in ("advisory", "blocking"):
+            return False, f"performance.mode {mode!r} is not 'advisory' or 'blocking'"
+        if performance.get("toolchain_match") is not True:
+            mismatches = performance.get("toolchain_mismatches") or ["toolchain_match is not true"]
+            return False, f"toolchain mismatch: {'; '.join(map(str, mismatches))}"
+        if performance.get("within_budget") is True:
+            return True, "ok"
+        breach = (
+            f"within_budget is not true "
+            f"(frame_time_p95_ms={performance.get('frame_time_p95_ms')!r} "
+            f"budget_p95_ms={performance.get('budget_p95_ms')!r}, "
+            f"peak_memory_mb={performance.get('peak_memory_mb')!r} "
+            f"budget_memory_mb={performance.get('budget_memory_mb')!r}, "
+            f"telemetry_overhead_percent={performance.get('telemetry_overhead_percent')!r} "
+            f"budget {performance.get('telemetry_overhead_budget_percent')!r})"
+        )
+        if mode == "blocking":
+            return False, breach
+        return True, f"advisory escalation (mode=advisory, not blocking): {breach}"
+
+    return Check("ironclad_performance_budget", fn)
+
+
 def dedup(store, pipeline, hash_getter, failure_policy="advisory"):
     if failure_policy not in ("fail", "advisory", "skip"):
         raise ValueError("dedup failure_policy must be one of: fail, advisory, skip")

@@ -143,23 +143,22 @@ PROFILES = {
         ],
     },
     "ironclad-run-v1": {
-        # 1.3.0 (PHASE_3_IMPLEMENTATION_PLAN.md P3-T12): adds
-        # ironclad_invariants, ironclad_scenario_coverage, and
-        # ironclad_requirements_met — the three checks ASSAYER_GAME_PLAN.md
-        # §5/§6 designed for the first profile version that can say whether
-        # the *game* worked, on top of 1.2.0's replay_determinism
-        # (PHASE_2_IMPLEMENTATION_PLAN.md P2-T09 negative case 1), 1.1.0's
-        # evidence_completeness (PHASE_1_IMPLEMENTATION_PLAN.md P1-T09), and
-        # 1.0.0's schema-only checks (PHASE_0_IMPLEMENTATION_PLAN.md P0-T08
-        # shipped those alone so the Phase 0 smoke test (G0) could exercise
-        # the real Governator<->Assayer bridge before any gameplay existed).
-        # Additive at every step: each new check passes deterministically on
-        # a summary with no corresponding block (or the empty {} / [] every
-        # Phase 0/1/2 summary shipped), so every already-closed contract's
-        # summaries (G0, G1, G2) still evaluate exactly as before.
-        # ironclad_performance_budget is the sixth designed check and lands
-        # with P3-T14, gated on Q7 — deliberately not in this bump.
-        "version": "1.3.0",
+        # 1.4.0 (PHASE_3_IMPLEMENTATION_PLAN.md P3-T14): adds
+        # ironclad_performance_budget — the sixth and last designed check
+        # kind (ASSAYER_GAME_PLAN.md §5/§9), on top of 1.3.0's
+        # invariants/coverage/requirements (P3-T12), 1.2.0's
+        # replay_determinism (P2-T09 negative case 1), 1.1.0's
+        # evidence_completeness (P1-T09), and 1.0.0's schema-only checks
+        # (P0-T08). Q7 (target platform + budgets) is still unanswered, so
+        # the check runs advisory: budget breaches are escalated, never
+        # blocking — toolchain_match blocks regardless of mode. When Q7 is
+        # answered the check's blocking half activates per its own docstring;
+        # the profile shape does not change. Additive as every prior bump:
+        # summaries with no performance block (every Phase 0/1/2 summary, and
+        # any run without ScenarioCompleted performance metrics) pass
+        # deterministically, so every already-closed contract's summaries
+        # (G0, G1, G2) still evaluate exactly as before.
+        "version": "1.4.0",
         "enforcement": "blocking",
         "on_fail": "quarantine",
         "on_error": "quarantine",
@@ -205,6 +204,13 @@ PROFILES = {
             # "pass". No-op (passes) on the empty [] list Phase 0/1/2
             # summaries shipped.
             {"kind": "ironclad_requirements_met", "args": {}},
+            # performance_budget: measured p95 frame time / peak memory /
+            # telemetry overhead vs declared budgets, plus toolchain_match.
+            # Advisory while Q7 is open (budget breaches escalate, never
+            # block); toolchain_match blocks in every mode. No-op (passes)
+            # when the block is absent, so every pre-P3-T14 summary is
+            # unaffected.
+            {"kind": "ironclad_performance_budget", "args": {}},
         ],
     },
 }
@@ -309,6 +315,10 @@ def _build_check(spec):
     elif kind == "ironclad_requirements_met":
         field = args.get("field", "content")
         base = checks_mod.ironclad_requirements_met(field)
+        resolved_args = {"field": field}
+    elif kind == "ironclad_performance_budget":
+        field = args.get("field", "content")
+        base = checks_mod.ironclad_performance_budget(field)
         resolved_args = {"field": field}
     else:
         raise ValueError(f"unknown check kind: {kind}")
