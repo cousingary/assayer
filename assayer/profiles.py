@@ -213,6 +213,18 @@ PROFILES = {
             {"kind": "ironclad_performance_budget", "args": {}},
         ],
     },
+    # Zone31 test pass (Option A, owner 2026-10-28): the red-team suite's JSONL
+    # output must parse, be well-formed and carry no FAIL row.
+    "test-results-v1": {
+        "version": "1.0.0",
+        "enforcement": "blocking",
+        "on_fail": "quarantine",
+        "on_error": "quarantine",
+        "checks": [
+            {"kind": "schema", "name": "required_fields", "args": {"required_fields": {"content": str}}},
+            {"kind": "jsonl_test_results", "args": {}},
+        ],
+    },
 }
 
 
@@ -296,6 +308,10 @@ def _build_check(spec):
         media_field = args.get("media_field", "artifact_media_type")
         base = checks_mod.media_type_consistency(field, media_field)
         resolved_args = {"field": field, "media_field": media_field}
+    elif kind == "jsonl_test_results":
+        field = args.get("field", "content")
+        base = checks_mod.jsonl_test_results(field)
+        resolved_args = {"field": field}
     elif kind == "ironclad_evidence_completeness":
         field = args.get("field", "content")
         base = checks_mod.ironclad_evidence_completeness(field)

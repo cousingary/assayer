@@ -746,3 +746,34 @@ class IroncladRunV1Phase3EvaluateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestResultsV1Tests(unittest.TestCase):
+    """Zone31 red-team JSONL (Option A, 2026-10-28)."""
+
+    def _verdict(self, content):
+        req = base_request(check_profile="test-results-v1", payload={"content": content})
+        proc = run_evaluate(req, profile="test-results-v1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    @staticmethod
+    def _row(status, check="c"):
+        return json.dumps({"suite": "auth", "check": check, "status": status, "detail": ""})
+
+    def test_pass_with_warn_rows(self):
+        v = self._verdict("\n".join([self._row("PASS"), self._row("WARN")]) + "\n")
+        self.assertEqual(v["verdict"], "pass", v)
+
+    def test_fail_row_fails(self):
+        v = self._verdict("\n".join([self._row("PASS"), self._row("FAIL", "bad")]))
+        self.assertEqual(v["verdict"], "fail")
+        self.assertIn("jsonl_test_results", v["failed_checks"])
+
+    def test_garbage_line_fails(self):
+        v = self._verdict(self._row("PASS") + "\nnot json")
+        self.assertEqual(v["verdict"], "fail")
+
+    def test_empty_and_unknown_status_fail(self):
+        self.assertEqual(self._verdict("\n")["verdict"], "fail")
+        self.assertEqual(self._verdict(self._row("MAYBE"))["verdict"], "fail")

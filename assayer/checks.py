@@ -412,6 +412,37 @@ def domain_validator(field="language", require_validator=False):
     return Check("domain_validator", fn)
 
 
+def jsonl_test_results(field="content"):
+    """Zone31 test pass: `item[field]` is JSONL, one object per check with
+    suite/check/status, status in PASS/WARN/FAIL. Fails on an empty file, an
+    unparseable or malformed line, or any FAIL row; WARN rows pass (they are
+    reported, not gating).
+    shortcut: the "counts match" check is not done (the runner prints its
+    totals to stderr, not into the file), add a trailer row if that is wanted."""
+
+    def fn(item):
+        raw = item.get(field)
+        if not isinstance(raw, str):
+            return False, f"{field} is not a string"
+        rows = [l for l in raw.splitlines() if l.strip()]
+        if not rows:
+            return False, "no result rows"
+        for n, line in enumerate(rows, 1):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                return False, f"line {n} is not valid JSON: {exc}"
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ("suite", "check", "status")):
+                return False, f"line {n} lacks suite/check/status strings"
+            if row["status"] not in ("PASS", "WARN", "FAIL"):
+                return False, f"line {n} has unknown status: {row['status']}"
+            if row["status"] == "FAIL":
+                return False, f"FAIL at line {n}: {row['suite']}/{row['check']}"
+        return True, f"{len(rows)} rows, no FAIL"
+
+    return Check("jsonl_test_results", fn)
+
+
 def ironclad_evidence_completeness(field="content"):
     """ironclad-forge P1-T09: `item[field]` is the same JSON-encoded
     ironclad-run-summary-1 document `json_field_required` parses (Governator's
