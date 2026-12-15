@@ -101,11 +101,11 @@ behavior must opt in with `verify(item, [], allow_empty=True)`.
 
 `pyproject.toml` pins `supabase>=2.0.0` and `python-dotenv>=1.0.0`
 (`requirements-lock.txt` records the fully resolved versions actually tested
-against), declares package version `1.1.0`, and requires Python `>=3.10`.
+against), declares package version `1.1.11`, and requires Python `>=3.10`.
 Profile semantic versions are independent of the package version and live on
 each profile itself (`coding-output-v1` is `1.0.0`, `coding-output-v2` is
 `2.0.0` — see `assayer/profiles.py`). `.github/workflows/ci.yml` runs
-`pytest -q` from the lockfile across a Python 3.10/3.11/3.12 matrix.
+`pytest -q` from the lockfile across a Python 3.10/3.11/3.12/3.13 matrix.
 
 ## Check profiles
 `assayer.profiles` registers named check-profile bundles for the
