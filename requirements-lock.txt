@@ -4,20 +4,20 @@
 # venv against pyproject.toml's floors, then `pip freeze`. Regenerate the
 # same way after bumping a floor in pyproject.toml; do not hand-edit.
 annotated-types==0.7.0
-anyio==4.14.1
-certifi==2026.6.17
+anyio==4.14.2
+certifi==2026.10.18
 cffi==2.1.0
-cryptography==49.0.0
+cryptography==50.0.0
 deprecation==2.1.0
 h11==0.16.0
-h2==4.3.0
+h2==4.4.1
 hpack==4.2.0
 httpcore==1.0.9
 httpx==0.28.1
 hyperframe==6.1.0
 idna==3.18
 iniconfig==2.3.0
-multidict==6.7.1
+multidict==6.9.1
 packaging==26.2
 pluggy==1.6.0
 postgrest==2.31.0
@@ -26,7 +26,7 @@ pycparser==3.0
 pydantic==2.13.4
 pydantic_core==2.46.4
 Pygments==2.20.0
-PyJWT==2.13.0
+PyJWT==2.15.0
 pytest==9.1.1
 python-dotenv==1.2.2
 realtime==2.31.0
