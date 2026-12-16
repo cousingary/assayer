@@ -345,15 +345,15 @@ class Sol6OutboxLeaseHeartbeatTests(unittest.TestCase):
             result = {}
 
             def worker_a():
-                result["a"] = outbox.replay(store, lease_seconds=0.2)
+                result["a"] = outbox.replay(store, lease_seconds=1.0)
 
             ta = threading.Thread(target=worker_a)
             ta.start()
             self.assertTrue(store.entered.wait(timeout=5), "worker a never entered slow insert")
-            time.sleep(0.55)  # longer than the original lease; heartbeat must keep ownership alive
+            time.sleep(1.5)  # longer than the original lease; heartbeat must keep ownership alive
 
             outbox_b = Outbox(path=path)
-            replayed_b, still_pending_b, dead_b = outbox_b.replay(store, lease_seconds=0.2)
+            replayed_b, still_pending_b, dead_b = outbox_b.replay(store, lease_seconds=1.0)
 
             store.release.set()
             _join_and_assert_terminated(self, ta, 5, "worker a thread")
@@ -504,12 +504,12 @@ class Sol4OutboxDuplicateProcessingTests(unittest.TestCase):
             result = {}
 
             def worker_a():
-                result["a"] = outbox.replay(store, lease_seconds=0.05)
+                result["a"] = outbox.replay(store, lease_seconds=0.5)
 
             ta = threading.Thread(target=worker_a)
             ta.start()
             self.assertTrue(store.entered.wait(timeout=5), "worker a never entered the slow insert")
-            time.sleep(0.2)  # worker a's short lease is now expired
+            time.sleep(0.7)  # worker a's short lease is now expired
 
             # A second worker (independent Outbox instance/connection --
             # the real two-process scenario) reclaims the stale lease and
